@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>My Simple Blog - Image URL</title>
+    <style>
+        :root { --naver-green: #03c75a; --bg-gray: #f4f7f8; }
+        body { font-family: 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif; background: var(--bg-gray); margin: 0; color: #333; }
+        
+        /* 네비게이션 */
+        nav { background: white; border-bottom: 1px solid #e5e5e5; padding: 10px 20px; display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; z-index: 100; }
+        nav h1 { color: var(--naver-green); font-size: 20px; margin: 0; cursor: pointer; }
+        .nav-right { display: flex; align-items: center; gap: 15px; }
+        .my-profile-btn { display: flex; align-items: center; gap: 8px; cursor: pointer; padding: 5px 10px; border-radius: 20px; }
+        .nav-profile-img { width: 32px; height: 32px; border-radius: 50%; border: 1px solid #ddd; }
+
+        main { max-width: 700px; margin: 20px auto; padding: 0 15px; }
+
+        /* 프로필 헤더 (개인 홈 전용) */
+        .profile-header { background: white; border: 1px solid #ebedef; border-radius: 8px; padding: 30px; margin-bottom: 20px; text-align: center; }
+        .profile-header img { width: 100px; height: 100px; border-radius: 50%; border: 3px solid var(--naver-green); margin-bottom: 15px; }
+        
+        /* 카드 및 글쓰기 */
+        .card { background: white; border: 1px solid #ebedef; border-radius: 8px; padding: 20px; margin-bottom: 20px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); }
+        input, textarea { width: 100%; border: 1px solid #ddd; padding: 12px; margin-bottom: 10px; border-radius: 5px; box-sizing: border-box; }
+        textarea { height: 100px; resize: none; }
+        button { background: var(--naver-green); color: white; border: none; padding: 10px 20px; border-radius: 5px; font-weight: bold; cursor: pointer; }
+
+        /* 게시글 아이템 */
+        .post-item { background: white; border: 1px solid #ebedef; border-radius: 8px; padding: 25px; margin-bottom: 20px; }
+        .author-info { display: flex; align-items: center; gap: 10px; margin-bottom: 15px; cursor: pointer; }
+        .author-info img { width: 35px; height: 35px; border-radius: 50%; }
+        
+        /* 추가된 이미지 스타일 */
+        .post-content-img { width: 100%; max-height: 400px; object-fit: cover; border-radius: 5px; margin: 15px 0; border: 1px solid #eee; }
+
+        /* 하트 & 댓글 영역 */
+        .post-actions { border-top: 1px solid #f0f0f0; padding: 15px 0; display: flex; gap: 20px; font-size: 14px; color: #666; }
+        .action-item { cursor: pointer; display: flex; align-items: center; gap: 5px; }
+        .action-item.active { color: #ff4d4f; }
+        .comment-box { background: #f9f9fa; border-radius: 5px; padding: 15px; margin-top: 10px; }
+        .comment-item { padding: 8px 0; border-bottom: 1px solid #eee; font-size: 13px; }
+        .comment-input-group { display: flex; gap: 8px; margin-top: 10px; }
+        .comment-input-group input { margin-bottom: 0; padding: 8px; font-size: 13px; flex-grow: 1; }
+    </style>
+</head>
+<body>
+    <nav>
+        <h1 id="btn-home">My Blog</h1>
+        <div class="nav-right">
+            <div id="my-profile-section" class="my-profile-btn" style="display:none;">
+                <img id="nav-user-img" class="nav-profile-img" src="">
+                <span id="nav-user-name"></span>
+            </div>
+            <button id="btn-google-login">로그인</button>
+            <button id="btn-logout" style="display:none; background:#999;">로그아웃</button>
+        </div>
+    </nav>
+
+    <main>
+        <div id="profile-header-area" style="display:none;">
+            <span onclick="location.reload()" style="color:var(--naver-green); cursor:pointer; font-weight:bold;">← 전체 글 보기</span>
+            <div class="profile-header">
+                <img id="header-img" src="">
+                <h2 id="header-name"></h2>
+                <p id="header-email" style="color:#888;"></p>
+            </div>
+        </div>
+
+        <section id="write-section" style="display:none;">
+            <div class="card">
+                <h3>새 글 작성</h3>
+                <input type="text" id="post-title" placeholder="제목">
+                
+                <input type="text" id="post-image-url" placeholder="이미지 주소(URL)를 복사해서 붙여넣으세요. (예: http://...)">
+                
+                <textarea id="post-content" placeholder="오늘의 이야기를 적어보세요..."></textarea>
+                <div style="text-align: right;"><button id="btn-post">발행</button></div>
+            </div>
+        </section>
+
+        <div id="post-list"></div>
+    </main>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+        import { getAuth, signInWithPopup, GoogleAuthProvider, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+        import { getFirestore, collection, addDoc, getDocs, query, orderBy, where, serverTimestamp, updateDoc, doc, arrayUnion, arrayRemove } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyDuqytubUr1rgdA82oLFllsrwZts4Y-Sa8",
+            authDomain: "myblog-240ce.firebaseapp.com",
+            projectId: "myblog-240ce",
+            storageBucket: "myblog-240ce.firebasestorage.app",
+            messagingSenderId: "151745768452",
+            appId: "1:151745768452:web:18af3c5768afc60d1c1951",
+            measurementId: "G-P4WGT3KJKX"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+        const provider = new GoogleAuthProvider();
+
+        let currentViewUid = null;
+
+        document.getElementById('btn-home').onclick = () => { currentViewUid = null; loadPosts(); };
+        document.getElementById('btn-google-login').onclick = () => signInWithPopup(auth, provider);
+        document.getElementById('btn-logout').onclick = () => signOut(auth);
+        document.getElementById('my-profile-section').onclick = () => {
+            const user = auth.currentUser;
+            goUserHome(user.uid, user.displayName, user.email, user.photoURL);
+        };
+
+        onAuthStateChanged(auth, (user) => {
+            if (user) {
+                document.getElementById('my-profile-section').style.display = 'flex';
+                document.getElementById('nav-user-img').src = user.photoURL;
+                document.getElementById('nav-user-name').innerText = user.displayName;
+                document.getElementById('btn-logout').style.display = 'inline-block';
+                document.getElementById('btn-google-login').style.display = 'none';
+                document.getElementById('write-section').style.display = currentViewUid ? 'none' : 'block';
+            } else {
+                document.getElementById('my-profile-section').style.display = 'none';
+                document.getElementById('btn-logout').style.display = 'none';
+                document.getElementById('btn-google-login').style.display = 'inline-block';
+                document.getElementById('write-section').style.display = 'none';
+            }
+            loadPosts();
+        });
+
+        // 글 발행 (이미지 URL 저장 로직 추가!)
+        document.getElementById('btn-post').onclick = async () => {
+            const title = document.getElementById('post-title').value;
+            const imageUrl = document.getElementById('post-image-url').value; // URL 가져오기
+            const content = document.getElementById('post-content').value;
+            
+            if (!title || !content) return alert("제목과 내용을 입력하세요!");
+
+            await addDoc(collection(db, "posts"), {
+                title,
+                imageUrl, // 이미지 URL 저장 (없으면 빈 문자열)
+                content,
+                author: auth.currentUser.displayName,
+                uid: auth.currentUser.uid,
+                authorEmail: auth.currentUser.email,
+                photo: auth.currentUser.photoURL,
+                createdAt: serverTimestamp(),
+                likes: [],
+                comments: []
+            });
+            alert("발행 완료! 📸");
+            location.reload();
+        };
+
+        async function loadPosts() {
+            let q = query(collection(db, "posts"), orderBy("createdAt", "desc"));
+            if (currentViewUid) {
+                q = query(collection(db, "posts"), where("uid", "==", currentViewUid), orderBy("createdAt", "desc"));
+                document.getElementById('profile-header-area').style.display = 'block';
+                document.getElementById('write-section').style.display = 'none';
+            } else {
+                document.getElementById('profile-header-area').style.display = 'none';
+                if(auth.currentUser) document.getElementById('write-section').style.display = 'block';
+            }
+
+            const querySnapshot = await getDocs(q);
+            const postList = document.getElementById('post-list');
+            postList.innerHTML = "";
+
+            querySnapshot.forEach((docSnap) => {
+                const data = docSnap.data();
+                const id = docSnap.id;
+                const isLiked = data.likes?.includes(auth.currentUser?.uid);
+                
+                // --- 댓글 리스트 HTML 생성 ---
+                const commentHtml = data.comments?.map(c => `
+                    <div class="comment-item"><b>${c.user}</b>: ${c.text}</div>
+                `).join('') || '<div style="color:#aaa; font-size:12px;">첫 댓글을 남겨보세요!</div>';
+
+                // --- 📸 이미지 HTML 생성 (URL이 있을 때만!) ---
+                let imgHtml = "";
+                if (data.imageUrl) {
+                    imgHtml = `<img src="${data.imageUrl}" class="post-content-img" onerror="this.style.display='none'">`;
+                }
+
+                postList.innerHTML += `
+                    <div class="post-item">
+                        <div class="author-info" onclick="window.goUserHome('${data.uid}', '${data.author}', '${data.authorEmail}', '${data.photo}')">
+                            <img src="${data.photo || ''}">
+                            <div><b>${data.author}</b><br><small style="color:#aaa">${data.createdAt?.toDate().toLocaleString() || '방금 전'}</small></div>
+                        </div>
+                        <h3>${data.title}</h3>
+                        
+                        ${imgHtml} <p>${data.content}</p>
+                        <div class="post-actions">
+                            <span class="action-item ${isLiked ? 'active' : ''}" style="cursor:pointer" onclick="window.toggleLike('${id}', ${isLiked})">
+                                ${isLiked ? '❤️' : '🤍'} ${data.likes?.length || 0}
+                            </span>
+                            <span class="action-item">💬 댓글 ${data.comments?.length || 0}</span>
+                        </div>
+                        <div class="comment-box">
+                            <div id="cmt-list-${id}">${commentHtml}</div>
+                            <div class="comment-input-group">
+                                <input type="text" id="input-${id}" placeholder="댓글 달기...">
+                                <button onclick="window.addComment('${id}')">등록</button>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            });
+        }
+
+        window.goUserHome = (uid, name, email, photo) => {
+            currentViewUid = uid;
+            document.getElementById('header-img').src = photo;
+            document.getElementById('header-name').innerText = name;
+            document.getElementById('header-email').innerText = email;
+            loadPosts();
+        };
+
+        window.toggleLike = async (id, isLiked) => {
+            if (!auth.currentUser) return alert("로그인 필요!");
+            await updateDoc(doc(db, "posts", id), {
+                likes: isLiked ? arrayRemove(auth.currentUser.uid) : arrayUnion(auth.currentUser.uid)
+            });
+            loadPosts();
+        };
+
+        window.addComment = async (id) => {
+            if (!auth.currentUser) return alert("로그인 필요!");
+            const val = document.getElementById(`input-${id}`).value;
+            if (!val) return;
+            await updateDoc(doc(db, "posts", id), {
+                comments: arrayUnion({ user: auth.currentUser.displayName, text: val, date: new Date() })
+            });
+            loadPosts();
+        };
+    </script>
+</body>
+</html>
